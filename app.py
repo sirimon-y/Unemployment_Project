@@ -91,14 +91,20 @@ def forecast(series):
     }
 
 
-def chart(fig, height=400, **placement):
+def chart(fig, height=400, *, card_key, **layout):
     fig.update_layout(
         template="plotly_white", height=height, font_color=NAVY,
+        font_family="Sarabun, Tahoma, sans-serif",
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         margin=dict(l=16, r=20, t=22, b=26),
         legend=dict(orientation="h", x=0, y=1.04, yanchor="bottom", title_text=""),
     )
-    st.plotly_chart(fig, config={"displaylogo": False, "scrollZoom": False},
-                    **(placement or {"width": "stretch"}))
+    fig.update_xaxes(gridcolor="#e7edf5", zerolinecolor="#dbe4ef")
+    fig.update_yaxes(gridcolor="#e7edf5", zerolinecolor="#dbe4ef")
+    fig.update_layout(**layout)
+    with st.container(border=True, key=f"chart-card-{card_key}"):
+        st.plotly_chart(fig, use_container_width=True,
+                        config={"displaylogo": False, "scrollZoom": False})
 
 
 def quarter_axis(fig, start, end):
@@ -135,7 +141,7 @@ def trend_chart(series):
             hovertemplate="%{text}<br>%{y:.2f}%<extra>%{fullData.name}</extra>",
         ))
     quarter_axis(fig, start, end)
-    chart(fig)
+    chart(fig, card_key="trend")
 
 
 def gender_chart(rows):
@@ -156,7 +162,7 @@ def gender_chart(rows):
     fig.update_layout(barmode="group", xaxis_title="ปี พ.ศ.", yaxis_title=RATE)
     fig.update_xaxes(type="category", categoryorder="category ascending", tickangle=-35)
     fig.update_yaxes(ticksuffix="%")
-    chart(fig, use_container_width=True)
+    chart(fig, card_key="gender")
 
 
 def age_chart(rows):
@@ -175,7 +181,7 @@ def age_chart(rows):
     fig.update_layout(showlegend=False, xaxis_title=RATE)
     fig.update_xaxes(ticksuffix="%", range=[0, max(1, stats["Rate"].max() * 1.25)])
     fig.update_yaxes(categoryorder="array", categoryarray=AGES, autorange="reversed")
-    chart(fig, use_container_width=True)
+    chart(fig, card_key="age")
 
 
 def region_heatmap(rows, regions, years):
@@ -185,31 +191,79 @@ def region_heatmap(rows, regions, years):
         st.info("ไม่มีข้อมูลรายภูมิภาคสำหรับตัวกรองนี้")
         return
     average = rows.pivot_table(index="region", columns="year", values="value", aggfunc="mean")
-    average = average.reindex(index=regions, columns=range(years[0], years[1] + 1))
+    average = average.reindex(index=regions, columns=years)
+    average.columns = average.columns.astype(str)
     fig = px.imshow(average, color_continuous_scale="YlOrRd", text_auto=".2f",
                     aspect="auto", labels={"x": "ปี พ.ศ.", "y": "ภูมิภาค", "color": "%"})
     fig.update_traces(hoverongaps=False, hovertemplate="%{y} · %{x}<br>%{z:.2f}%<extra></extra>")
-    fig.update_xaxes(dtick=1, tickangle=-35)
-    chart(fig, 430)
+    fig.update_xaxes(type="category", tickangle=-35)
+    chart(fig, 430, card_key="region")
 
 
 def forecast_section(series, result):
+    st.markdown("""
+    <style>
+    .forecast-callout {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-radius: 10px;
+        padding: 16px 20px;
+        margin-bottom: 20px;
+        color: #334155;
+    }
+    .forecast-callout p {margin: 0;}
+    .forecast-callout .forecast-model {color: #1e3a8a; font-weight: 700;}
+    .forecast-callout .forecast-split {margin-top: 8px;}
+    .st-key-forecast-metrics [data-testid="stColumn"] {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #2563eb;
+        border-radius: 12px;
+        padding: 16px 20px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, .05);
+    }
+    .st-key-forecast-metrics [data-testid="stMetricValue"] {
+        font-size: clamp(1.25rem, 2.15vw, 1.75rem);
+    }
+    .st-key-forecast-metrics .forecast-metric-note {font-size: 13px; color: #166534; margin: 0;}
+    .st-key-forecast-metrics .forecast-metric-note--relative {color: #92400e;}
+    </style>
+    """, unsafe_allow_html=True)
     st.subheader("พยากรณ์อัตราการว่างงาน 4 ไตรมาส")
-    st.caption("Linear Regression ใช้ลำดับไตรมาสตามปฏิทินของข้อมูลที่เลือก รวมทุกช่วงอายุ")
+    split_description = ""
+    if result is not None:
+        split = result["split"]
+        held_out = series.iloc[split:]
+        first, last = held_out["period_label"].iloc[[0, -1]]
+        split_description = (
+            '<p class="forecast-split">📊 <strong>การแบ่งข้อมูลแบบอนุกรมเวลา '
+            '(Chronological Split 80/20)</strong> • '
+            f'ชุดฝึกสอน (Train Set): {split} ไตรมาส • '
+            f'ชุดทดสอบ (Test Set): {len(held_out)} ไตรมาส ({first} ถึง {last})</p>'
+        )
+    st.markdown(f"""
+    <div class="forecast-callout">
+        <p class="forecast-model">ℹ️ โมเดลพยากรณ์: Linear Regression</p>
+        <p>ใช้ลำดับไตรมาสตามปฏิทินของข้อมูลที่เลือก • รวมทุกช่วงอายุ</p>
+        {split_description}
+    </div>
+    """, unsafe_allow_html=True)
     if result is None:
         st.info("ต้องมีข้อมูลอย่างน้อย 5 ไตรมาสเพื่อแบ่งชุดฝึกและชุดทดสอบ")
         return
 
-    split = result["split"]
-    held_out = series.iloc[split:]
-    first, last = held_out["period_label"].iloc[[0, -1]]
-    st.caption(f"แบ่งตามเวลา 80/20 · ฝึก {split} ไตรมาส · ทดสอบ {len(held_out)} ไตรมาส ({first} ถึง {last})")
-    mae, rmse, mape = st.columns(3)
-    mae.metric("MAE", f"{result['mae']:.4f} pp")
-    rmse.metric("RMSE", f"{result['rmse']:.4f} pp")
-    error = result["mape"]
-    mape.metric("MAPE", "—" if error is None else f"{error:.2f}%")
-    st.caption("MAE และ RMSE มีหน่วยเป็นจุดเปอร์เซ็นต์ (pp) ส่วน MAPE เป็นร้อยละของค่าจริง")
+    with st.container(key="forecast-metrics"):
+        mae, rmse, mape = st.columns(3)
+        mae.metric("MAE", f"{result['mae']:.4f} pp")
+        mae.markdown('<p class="forecast-metric-note">↓ คลาดเคลื่อนเฉลี่ย (จุดเปอร์เซ็นต์)</p>',
+                     unsafe_allow_html=True)
+        rmse.metric("RMSE", f"{result['rmse']:.4f} pp")
+        rmse.markdown('<p class="forecast-metric-note">↓ ให้น้ำหนักกับข้อผิดพลาดสูง (จุดเปอร์เซ็นต์)</p>',
+                      unsafe_allow_html=True)
+        error = result["mape"]
+        mape.metric("MAPE", "—" if error is None else f"{error:.2f}%")
+        mape.markdown('<p class="forecast-metric-note forecast-metric-note--relative">'
+                      'ความคลาดเคลื่อนเฉลี่ยเทียบค่าจริง (%)</p>', unsafe_allow_html=True)
     if result["zero_count"]:
         st.caption(f"MAPE เว้น {result['zero_count']} ไตรมาสที่ค่าจริงเป็น 0 เพราะคำนวณร้อยละความคลาดเคลื่อนไม่ได้")
 
@@ -236,7 +290,12 @@ def forecast_section(series, result):
     end = future["time_idx"].iloc[-1]
     quarter_axis(fig, history[0], end)
     fig.update_xaxes(range=[history[0] - .75, end + 1.5])
-    chart(fig, 420)
+    chart(
+        fig, 420, card_key="forecast",
+        margin=dict(t=60, b=40, l=40, r=40),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
+    )
     st.dataframe(future[["period_label", "value"]], hide_index=True, width="stretch", column_config={
         "period_label": "ไตรมาส (พ.ศ.)",
         "value": st.column_config.NumberColumn("ค่าพยากรณ์ (%)", format="%.4f%%"),
@@ -250,13 +309,39 @@ def dashboard():
     st.markdown("""
     <style>
     .block-container {max-width: 1320px; padding-top: 3.5rem; padding-bottom: 3rem;}
-    .hero {background: linear-gradient(116deg, #102746, #225486); color: white;
-           padding: clamp(1.1rem, 3vw, 2.5rem); border-radius: 18px;}
-    .hero h1 {color: white; font-size: clamp(1.6rem, 3vw, 2.8rem); margin: 0; padding: 0;}
-    .hero p {color: #e3efff; margin: .6rem 0 0;}
-    [data-testid="stMetric"] {background: #eff6ff; padding: 1rem; border-radius: 12px;
-                              border: 1px solid #d9e8f8;}
+    .hero {
+        background: linear-gradient(135deg, #0f172a, #1d4ed8);
+        padding: clamp(1.4rem, 4vw, 3rem);
+        border-radius: 14px;
+        box-shadow: 0 10px 24px rgba(15, 23, 42, .14);
+    }
+    .hero h1 {color: #fff; font-size: clamp(1.6rem, 3.4vw, 2.8rem); margin: 0; padding: 0;}
+    .hero p {color: #fff; margin: .65rem 0 0; font-size: clamp(.9rem, 1.4vw, 1.05rem);}
+    [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {color: #cbd5e1;}
+    [data-testid="stSidebar"] input::placeholder {color: #cbd5e1; opacity: 1;}
+    .st-key-overview-kpis [data-testid="stColumn"] {
+        background: #fff;
+        padding: 1rem 1.1rem;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #2563eb;
+        border-radius: 12px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, .06);
+    }
+    .st-key-overview-kpis [data-testid="stMetricValue"] {font-size: clamp(1.4rem, 2.6vw, 2rem);}
     [data-testid="stMetricLabel"] p {white-space: normal; line-height: 1.25;}
+    [class*="st-key-chart-card-"] {
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, .05);
+    }
+    @media (max-width: 640px) {
+        .st-key-overview-kpis [data-testid="stHorizontalBlock"] {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: .65rem;
+        }
+        .st-key-overview-kpis [data-testid="stColumn"] {width: 100%; min-width: 0; padding: .7rem;}
+    }
     </style>
     """, unsafe_allow_html=True)
 
@@ -270,15 +355,20 @@ def dashboard():
     coverage = f"{data['period_label'].iloc[0]} ถึง {data['period_label'].iloc[-1]}"
     st.markdown(f"""
     <header class="hero">
-      <h1>Thailand Unemployment Rate Analysis</h1>
-      <p>การวิเคราะห์อัตราการว่างงานในประเทศไทย · {coverage}</p>
+      <h1>การวิเคราะห์อัตราการว่างงานในประเทศไทย</h1>
+      <p>Thailand Unemployment Rate Analysis · {coverage}</p>
     </header>
     """, unsafe_allow_html=True)
 
     regions = [NATIONAL, *[r for r in data["region"].unique() if r != NATIONAL]]
     with st.sidebar:
         st.header("ตัวกรองข้อมูล")
-        years = st.slider("ช่วงปี พ.ศ.", start, end, (start, end))
+        year_range = st.slider("ช่วงปี พ.ศ.", start, end, (start, end))
+        selected_years = st.multiselect(
+            "🔍 ค้นหา / เจาะจงปี พ.ศ. (ไม่บังคับ)",
+            sorted(data["year"].unique().tolist(), reverse=True),
+            placeholder="พิมพ์ตัวเลขปี เช่น 2564, 2568...",
+        )
         region = st.selectbox("ภูมิภาค", regions)
         area = st.selectbox("เขต", [TOTAL, "เขตเทศบาล", "นอกเขตเทศบาล"])
         sex = st.radio("เพศ", [TOTAL, *SEXES], horizontal=True)
@@ -286,32 +376,34 @@ def dashboard():
         st.caption("แหล่งข้อมูล สำนักงานสถิติแห่งชาติ")
         st.caption(SOURCE.name)
 
-    scoped = data[data["year"].between(*years) & data["area"].eq(area)]
+    years = sorted(selected_years) if selected_years else list(range(year_range[0], year_range[1] + 1))
+    scoped = data[data["year"].isin(years) & data["area"].eq(area)]
     regional = scoped[scoped["region"].eq(region)]
     overview = regional[regional["sex"].eq(sex) & regional["age_group"].eq(TOTAL)]
     result = forecast(overview)
 
     st.header("ภาพรวม")
     st.caption(f"{region} · เขต {area} · เพศ {sex} · รวมทุกช่วงอายุ · {len(overview)} ไตรมาส")
-    mean, maximum, minimum, next_quarter = st.columns(4)
-    if overview.empty:
-        for col, label in zip([mean, maximum, minimum],
-                              ["อัตราเฉลี่ย", "อัตราสูงสุด", "อัตราต่ำสุด"]):
-            col.metric(label, "—")
-    else:
-        peak = overview.loc[overview["value"].idxmax()]
-        low = overview.loc[overview["value"].idxmin()]
-        mean.metric("อัตราเฉลี่ย", f"{overview['value'].mean():.2f}%")
-        maximum.metric("อัตราสูงสุด", f"{peak['value']:.2f}%", help=peak["period_label"])
-        maximum.caption(peak["period_label"])
-        minimum.metric("อัตราต่ำสุด", f"{low['value']:.2f}%", help=low["period_label"])
-        minimum.caption(low["period_label"])
-    if result is None:
-        next_quarter.metric("พยากรณ์ไตรมาสถัดไป", "—")
-    else:
-        upcoming = result["future"].iloc[0]
-        next_quarter.metric("พยากรณ์ไตรมาสถัดไป", f"{upcoming['value']:.4f}%")
-        next_quarter.caption(upcoming["period_label"])
+    with st.container(key="overview-kpis"):
+        mean, maximum, minimum, next_quarter = st.columns(4)
+        if overview.empty:
+            for col, label in zip([mean, maximum, minimum],
+                                  ["อัตราเฉลี่ย", "อัตราสูงสุด", "อัตราต่ำสุด"]):
+                col.metric(label, "—")
+        else:
+            peak = overview.loc[overview["value"].idxmax()]
+            low = overview.loc[overview["value"].idxmin()]
+            mean.metric("อัตราเฉลี่ย", f"{overview['value'].mean():.2f}%")
+            maximum.metric("อัตราสูงสุด", f"{peak['value']:.2f}%", help=peak["period_label"])
+            maximum.caption(peak["period_label"])
+            minimum.metric("อัตราต่ำสุด", f"{low['value']:.2f}%", help=low["period_label"])
+            minimum.caption(low["period_label"])
+        if result is None:
+            next_quarter.metric("พยากรณ์ไตรมาสถัดไป", "—")
+        else:
+            upcoming = result["future"].iloc[0]
+            next_quarter.metric("พยากรณ์ไตรมาสถัดไป", f"{upcoming['value']:.4f}%")
+            next_quarter.caption(upcoming["period_label"])
 
     analysis, forecasts, table = st.tabs(["กราฟวิเคราะห์", "พยากรณ์", "ตารางข้อมูล"])
     with analysis:

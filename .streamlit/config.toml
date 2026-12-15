@@ -1,10 +1,18 @@
 [theme]
 base = "light"
-primaryColor = "#2468b5"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#edf5ff"
-textColor = "#132c50"
-font = "sans serif"
+primaryColor = "#2563eb"
+backgroundColor = "#f8fafc"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0f172a"
+font = "Sarabun:https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap"
+borderColor = "#e2e8f0"
+
+[theme.sidebar]
+primaryColor = "#93c5fd"
+backgroundColor = "#0f172a"
+secondaryBackgroundColor = "#1e293b"
+textColor = "#ffffff"
+borderColor = "#475569"
 
 [browser]
 gatherUsageStats = false
